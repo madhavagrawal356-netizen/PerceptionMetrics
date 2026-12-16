@@ -1,6 +1,6 @@
 import json
 
-from perceptionmetrics.datasets.coco import build_coco_dataset
+from perceptionmetrics.datasets.coco import CocoDataset, build_coco_dataset
 
 
 def _write_coco(tmp_path, file_names):
@@ -62,3 +62,46 @@ def test_build_coco_dataset_keeps_samples_with_dots_in_name(tmp_path):
     assert list(dataset["annotation"]) == ["1", "2", "3", "4"]
     assert "IMG_0001_jpg.rf.8b21d04aa9" in dataset.index
     assert "plain" in dataset.index
+
+
+def test_get_label_count(tmp_path):
+    """get_label_count must count boxes per class, indexed by COCO category id.
+
+    :param tmp_path: pytest temporary directory
+    :type tmp_path: pathlib.Path
+    """
+    image_dir = tmp_path / "images"
+    image_dir.mkdir()
+
+    # (image_id, category_id) per box; image 3 has no boxes
+    boxes = [(1, 1), (1, 1), (1, 3), (2, 3)]
+    ann_file = tmp_path / "instances_train.json"
+    ann_file.write_text(
+        json.dumps(
+            {
+                "images": [
+                    {"id": i, "file_name": f"{i}.jpg", "width": 64, "height": 48}
+                    for i in (1, 2, 3)
+                ],
+                "annotations": [
+                    {
+                        "id": ann_id,
+                        "image_id": image_id,
+                        "category_id": category_id,
+                        "bbox": [8, 8, 16, 16],
+                        "area": 256,
+                        "iscrowd": 0,
+                    }
+                    for ann_id, (image_id, category_id) in enumerate(boxes, start=1)
+                ],
+                "categories": [
+                    {"id": 1, "name": "helmet"},
+                    {"id": 3, "name": "vest"},
+                ],
+            }
+        )
+    )
+
+    dataset = CocoDataset(str(ann_file), str(image_dir), split="train")
+
+    assert dataset.get_label_count(["train"]).tolist() == [0, 2, 0, 2]

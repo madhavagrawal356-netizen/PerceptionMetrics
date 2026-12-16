@@ -4,7 +4,8 @@ from unittest.mock import patch
 
 import pandas as pd
 import pytest
-from perceptionmetrics.datasets.yolo import build_dataset  # noqa: E402
+from PIL import Image
+from perceptionmetrics.datasets.yolo import YOLODataset, build_dataset  # noqa: E402
 
 _FAKE_YAML_TRAIN_VAL_ONLY = {
     "path": "/fake/dataset",
@@ -163,3 +164,49 @@ def test_build_dataset_keeps_samples_with_dots_in_name() -> None:
         _FAKE_YAML_TRAIN_VAL_ONLY, {"val": ["/fake/dataset/labels/val/img1.txt"]}
     )
     assert list(dataset.index) == ["img1"]
+
+
+def test_get_label_count(tmp_path, monkeypatch) -> None:
+    """get_label_count must count boxes per class from YOLO label files.
+
+    Annotation paths are stored relative to the dataset directory, so the count
+    must not depend on the current working directory.
+
+    :param tmp_path: pytest temporary directory
+    :type tmp_path: pathlib.Path
+    :param monkeypatch: pytest monkeypatch fixture
+    :type monkeypatch: pytest.MonkeyPatch
+    """
+    samples = {
+        "train": {
+            "a": ["0 0.5 0.5 0.2 0.2", "0 0.2 0.2 0.1 0.1", "1 0.7 0.7 0.1 0.1"],
+            "b": [],  # image without boxes
+        },
+        "val": {"c": ["1 0.5 0.5 0.2 0.2"]},
+    }
+    for split, split_samples in samples.items():
+        (tmp_path / "images" / split).mkdir(parents=True)
+        (tmp_path / "labels" / split).mkdir(parents=True)
+        for name, rows in split_samples.items():
+            Image.new("RGB", (100, 100)).save(
+                tmp_path / "images" / split / f"{name}.jpg"
+            )
+            (tmp_path / "labels" / split / f"{name}.txt").write_text("\n".join(rows))
+
+    dataset_fname = tmp_path / "data.yaml"
+    dataset_fname.write_text(
+        f"path: {tmp_path.as_posix()}\n"
+        "train: images/train\n"
+        "val: images/val\n"
+        "names: [cat, dog]\n"
+    )
+    dataset = YOLODataset(str(dataset_fname), None)
+
+    # Run from a directory unrelated to the dataset
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    assert dataset.get_label_count(["train"]).tolist() == [2, 1]
+    assert dataset.get_label_count(["val"]).tolist() == [0, 1]
+    assert dataset.get_label_count().tolist() == [2, 2]

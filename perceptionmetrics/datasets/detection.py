@@ -26,8 +26,10 @@ class DetectionDataset(PerceptionDataset):
     def get_label_count(self, splits: Optional[List[str]] = None):
         """Count detection labels per class for given splits.
 
-        :param splits: List of splits to consider
-        :return: Numpy array of label counts per class
+        :param splits: List of splits to consider, defaults to ["train", "val"]
+        :type splits: Optional[List[str]], optional
+        :return: Numpy array of label counts per class, indexed by class index
+        :rtype: np.ndarray
         :raises ValueError: If any requested split is not present in the dataset
         """
         if splits is None:
@@ -39,12 +41,11 @@ class DetectionDataset(PerceptionDataset):
         label_count = np.zeros(n_classes, dtype=np.uint64)
 
         for annotation_file in tqdm(df["annotation"], desc="Counting labels"):
-            annots = self.read_annotation(annotation_file)
-            for annot in annots:
-                class_idx = annot[
-                    "category_id"
-                ]  # Should override the key category_id if needed in specific dataset class
-                label_count[class_idx] += 1
+            if self.dataset_dir is not None:
+                annotation_file = os.path.join(self.dataset_dir, annotation_file)
+
+            _, category_indices = self.read_annotation(annotation_file)
+            np.add.at(label_count, np.asarray(category_indices, dtype=np.intp), 1)
 
         return label_count
 
